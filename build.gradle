@@ -1,0 +1,92 @@
+plugins {
+    id 'java'
+}
+
+group = 'se.sandr.npcexamine'
+version = '0.1.0'
+
+repositories {
+    maven {
+        url = 'https://repo.runelite.net'
+        content { includeGroupByRegex('net\\.runelite.*') }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    def runeLiteVersion = providers.gradleProperty('runeLiteVersion').getOrElse('1.13.9')
+    compileOnly "net.runelite:client:${runeLiteVersion}"
+    testImplementation "net.runelite:client:${runeLiteVersion}"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 11
+}
+
+tasks.register('run', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'se.sandr.npcexamine.NpcExamineDev'
+    jvmArgs '-ea'
+    args '--developer-mode', '--disable-telemetry'
+    def devHome = layout.buildDirectory.dir('dev-home')
+    systemProperty 'user.home', devHome.get().asFile.absolutePath
+    doFirst { devHome.get().asFile.mkdirs() }
+}
+
+tasks.register('verifyPopup', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'se.sandr.npcexamine.PopupChecks'
+    jvmArgs '-Djava.awt.headless=true'
+}
+
+check.dependsOn verifyPopup
+
+def devDirectory = layout.buildDirectory.dir('dev-hot')
+def devJar = devDirectory.map { it.file('npc-examine-popup.jar') }
+
+tasks.register('reloadPlugin') {
+    dependsOn tasks.named('jar')
+    inputs.file(tasks.named('jar').flatMap { it.archiveFile })
+    outputs.file(devJar)
+    doLast {
+        def target = devJar.get().asFile.toPath()
+        java.nio.file.Files.createDirectories(target.parent)
+        def staged = java.nio.file.Files.createTempFile(target.parent, 'plugin-', '.tmp')
+        try {
+            java.nio.file.Files.copy(tasks.jar.archiveFile.get().asFile.toPath(), staged,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            java.nio.file.Files.move(staged, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            java.nio.file.Files.deleteIfExists(staged)
+        }
+    }
+}
+
+tasks.register('prepareDevClient') {
+    dependsOn tasks.named('reloadPlugin'), tasks.named('testClasses')
+    doLast {
+        def home = layout.buildDirectory.dir('dev-home').get().asFile
+        home.mkdirs()
+        // Keep the plugin itself off the parent classpath so every reload gets fresh classes.
+        def classpath = (sourceSets.test.runtimeClasspath - sourceSets.main.output)
+        def quote = { String argument -> '"' + argument.replace('\\', '/').replace('"', '\\"') + '"' }
+        def args = ['-ea', "-Duser.home=${home.absolutePath}".toString(),
+            "-Dnpc.reload.jar=${devJar.get().asFile.absolutePath}".toString(),
+            '-cp', classpath.asPath, 'se.sandr.npcexamine.NpcExamineDev',
+            '--developer-mode', '--disable-telemetry']
+        devDirectory.get().file('java.args').asFile.setText(args.collect(quote).join('\n') + '\n', 'UTF-8')
+    }
+}
+
+tasks.register('verifyReload', JavaExec) {
+    dependsOn tasks.named('prepareDevClient')
+    classpath = sourceSets.test.runtimeClasspath - sourceSets.main.output
+    mainClass = 'se.sandr.npcexamine.HotReloadChecks'
+    jvmArgs '-Djava.awt.headless=true'
+    systemProperty 'user.home', layout.buildDirectory.dir('reload-check-home').get().asFile.absolutePath
+    args devJar.get().asFile.absolutePath
+}
+
+check.dependsOn verifyReload
