@@ -53,7 +53,7 @@ Install JDK 17 for Gradle. The plugin targets Java 11. From this directory on Wi
 .\gradlew.bat run
 ```
 
-Sign in to the development client, enable **NPC Examine Popup** and examine a combat NPC. The JAR is built in `build/libs`. The build checks Wiki parsing, variant handling, the popup tabs, resizing, scroll position and hot reload.
+Sign in to the development client and examine a combat NPC. **NPC Examine Popup** is enabled by default on a fresh profile. The JAR is built in `build/libs`. The build checks Wiki parsing, variant handling, the popup tabs, resizing, scroll position and hot reload.
 
 ### Reload during development
 

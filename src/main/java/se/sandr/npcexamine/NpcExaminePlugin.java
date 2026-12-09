@@ -36,8 +36,7 @@ import okhttp3.OkHttpClient;
 @PluginDescriptor(
     name = "NPC Examine Popup",
     description = "Shows NPC max hits, attack styles and Wiki drops when you Examine a monster.",
-    tags = {"npc", "examine", "drops", "wiki", "max hit"},
-    enabledByDefault = false
+    tags = {"npc", "examine", "drops", "wiki", "max hit"}
 )
 public final class NpcExaminePlugin extends Plugin
 {
