@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -48,6 +49,7 @@ import okhttp3.ResponseBody;
 public final class PopupChecks
 {
     private static final URI SOURCE = URI.create("https://oldschool.runescape.wiki/w/Abyssal_demon");
+    private static final String WIKI_USER_AGENT = "NpcExaminePopup/0.1.0 (https://github.com/Dextiz/npc-examine-popup)";
 
     public static void main(String[] args) throws Exception
     {
@@ -465,9 +467,13 @@ public final class PopupChecks
         }
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         ImageIO.write(icon, "png", png);
+        AtomicReference<String> iconUserAgent = new AtomicReference<>();
         OkHttpClient http = new OkHttpClient.Builder().addInterceptor(chain ->
-            new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                .body(ResponseBody.create(MediaType.parse("image/png"), png.toByteArray())).build()).build();
+        {
+            iconUserAgent.set(chain.request().header("User-Agent"));
+            return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(ResponseBody.create(MediaType.parse("image/png"), png.toByteArray())).build();
+        }).build();
         CountDownLatch loaded = new CountDownLatch(1);
         try
         {
@@ -489,6 +495,7 @@ public final class PopupChecks
                 overlay.show(popup, false);
             });
             check(loaded.await(4, TimeUnit.SECONDS), "An asynchronous Wiki icon is painted into the game overlay");
+            check(WIKI_USER_AGENT.equals(iconUserAgent.get()), "Wiki icon requests identify the plugin and its repository");
             SwingUtilities.invokeAndWait(() ->
             {
                 long originalPixels = iconPixels(overlay, iconColor);
@@ -519,9 +526,14 @@ public final class PopupChecks
     private static void verifyWikiArticleFallback() throws InterruptedException
     {
         AtomicInteger requests = new AtomicInteger();
+        AtomicInteger identifiedRequests = new AtomicInteger();
         OkHttpClient http = new OkHttpClient.Builder().addInterceptor(chain ->
         {
             requests.incrementAndGet();
+            if (WIKI_USER_AGENT.equals(chain.request().header("User-Agent")))
+            {
+                identifiedRequests.incrementAndGet();
+            }
             Response.Builder response = new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1);
             switch (chain.request().url().encodedPath())
             {
@@ -549,6 +561,7 @@ public final class PopupChecks
             });
             check(completed.await(4, TimeUnit.SECONDS) && requests.get() == 3 && fallback[0] != null,
                 "A failed API parse falls back to the original article once");
+            check(identifiedRequests.get() == requests.get(), "Lookup, API and fallback requests identify the plugin and its repository");
             check(fallback[0].source.toString().equals(SOURCE + "#Standard") && fallback[0].stat("max hit").equals("8"),
                 "Fallback preserves the Wiki source and monster data");
         }

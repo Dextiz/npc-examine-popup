@@ -24,7 +24,7 @@ final class WikiClient
     private static final String HOST = "oldschool.runescape.wiki";
     private static final HttpUrl BASE = HttpUrl.get("https://" + HOST);
     private static final HttpUrl API = BASE.newBuilder().addPathSegment("api.php").build();
-    private static final String AGENT = "NpcExaminePopup/0.1.0 (RuneLite plugin; SANDR)";
+    private static final String AGENT = "NpcExaminePopup/0.1.0 (https://github.com/Dextiz/npc-examine-popup)";
     private static final int ARTICLE_LIMIT = 8_000_000;
     private static final int ICON_LIMIT = 192_000;
     private final OkHttpClient http;
