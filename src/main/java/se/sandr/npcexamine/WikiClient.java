@@ -27,6 +27,7 @@ final class WikiClient
     private static final String AGENT = "NpcExaminePopup/0.1.0 (https://github.com/Dextiz/npc-examine-popup)";
     private static final int ARTICLE_LIMIT = 8_000_000;
     private static final int ICON_LIMIT = 192_000;
+    private static final int NPC_IMAGE_LIMIT = 768_000;
     private final OkHttpClient http;
 
     WikiClient(OkHttpClient http)
@@ -142,6 +143,16 @@ final class WikiClient
 
     void fetchIcon(String path, Consumer<BufferedImage> result)
     {
+        fetchImage(path, ICON_LIMIT, result);
+    }
+
+    void fetchNpcImage(String path, Consumer<BufferedImage> result)
+    {
+        fetchImage(path, NPC_IMAGE_LIMIT, result);
+    }
+
+    private void fetchImage(String path, int limit, Consumer<BufferedImage> result)
+    {
         HttpUrl url = BASE.resolve(path);
         if (!isWiki(url) || !url.encodedPath().startsWith("/images/"))
         {
@@ -152,7 +163,7 @@ final class WikiClient
         {
             try (Response response = followRedirects(original, first))
             {
-                ResponseBody body = readableBody(original, response, ICON_LIMIT);
+                ResponseBody body = readableBody(original, response, limit);
                 if (body != null)
                 {
                     try (ByteArrayInputStream bytes = new ByteArrayInputStream(body.bytes()))

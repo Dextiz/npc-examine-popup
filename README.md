@@ -12,6 +12,10 @@ See Oathplate and other uniques with their quantities and color-coded drop rates
 
 [![Yama Drops tab showing Oathplate and other uniques](docs/screenshots/yama-drops.png)](docs/screenshots/yama-drops.png)
 
+### Yama · Full NPC image
+
+[![Yama's full figure in the Examine popup](docs/screenshots/yama-npc-expanded.png)](docs/screenshots/yama-npc-expanded.png)
+
 ### Abyssal demon · Overview
 
 See maximum hitpoints, max hit, attack styles and weaknesses alongside featured drops such as the Abyssal whip and clue scrolls.
@@ -34,13 +38,15 @@ The previews were rendered by the plugin using data from the Old School RuneScap
 
 Hold **Alt** and drag the popup to move it. Drag the lower-right corner to resize it, scroll with the wheel or scrollbar, and click **×** to close. Fixed mode starts at 282 × 218 pixels and Resizable mode at 384 × 310 pixels. Each mode remembers its own size during the plugin session.
 
+The **WIKI** button opens the source article. When an NPC portrait is available, clicking it opens the full image. Clicking the image returns to the previous tab and scroll position.
+
 Open the cog next to **NPC Examine Popup** to adjust font size, item and combat icons, the HP bar, Overview fields, featured drop limits, rates and badges. RuneLite stores these settings per profile and applies them immediately to an open popup.
 
 ## Data and privacy
 
 The popup opens for combat NPCs and for chests or coffers with a loot table on the Wiki. Ordinary NPCs and objects keep the standard Examine interaction.
 
-When you Examine an NPC or chest, the plugin sends its in-game name, ID and entity type to the Old School RuneScape Wiki. It requests article content through the MediaWiki API, with the standard article as a fallback, and requests item images as rows are displayed. Successful lookups are cached for up to an hour during the session.
+When you Examine an NPC or chest, the plugin sends its in-game name, ID and entity type to the Old School RuneScape Wiki. It requests article content through the MediaWiki API, with the standard article as a fallback. It loads the NPC artwork when available and fetches item images as rows are shown. Successful lookups are cached for up to an hour during the session.
 
 The plugin uses the NPC ID to match the Wiki's combat and drop data to the examined variant. It omits ambiguous combat stats and labels unmatched numbered tables as **Possible drops**. Section names and reference markers identify location, encounter or other drop conditions.
 
@@ -60,6 +66,8 @@ Sign in to the development client and examine a combat NPC. **NPC Examine Popup*
 Start the client once with `.\dev-client.cmd`. Run `.\gradlew.bat reloadPlugin` in a second PowerShell after changes. RuneLite stays open and logged in while the plugin reloads. A successful reload closes any open popup and resets its session cache. Changes to the reload launcher itself require a client restart.
 
 ## Credits and license
+
+Inspired by [Better Monster Examine](https://runelite.net/plugin-hub/show/better-monster-examine).
 
 Created using intellectual property belonging to Jagex Limited under the terms of Jagex's Fan Content Policy. This content is not endorsed by or affiliated with Jagex.
 

@@ -210,6 +210,10 @@ final class ExamineOverlay extends Overlay implements MouseWheelListener
         if (accepts(event))
         {
             event.consume();
+            if (popup.isShowingNpcImage())
+            {
+                return event;
+            }
             JScrollBar scroll = popup.scrollBar();
             int direction = Integer.signum(event.getWheelRotation());
             int amount = event.getScrollType() == MouseWheelEvent.WHEEL_BLOCK_SCROLL

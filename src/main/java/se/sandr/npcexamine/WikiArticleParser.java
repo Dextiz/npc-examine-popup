@@ -31,9 +31,12 @@ final class WikiArticleParser extends HTMLEditorKit.ParserCallback
     private static final Pattern NUMBERED_DROP_TABLE = Pattern.compile(
         "^Drop table (\\d+)(?:$|" + Pattern.quote(SECTION_SEPARATOR) + ")", Pattern.CASE_INSENSITIVE);
     private static final Pattern LEADING_STAT = Pattern.compile("^[+\\-\u2212]?[0-9]");
+    private static final String NPC_IMAGE = "npc image";
+    private static final String CHATHEAD_SUFFIX = "_chathead.png";
     private static final Pattern OTHER_LOOT = Pattern.compile(
         "\\b(?:pickpocket(?:ing)?|thieving|stealing|shop stock)\\b", Pattern.CASE_INSENSITIVE);
     private static final Map<String, String> WIKI_FIELDS = Map.ofEntries(
+        Map.entry("image", NPC_IMAGE),
         Map.entry("id", "npc id"), Map.entry("combat", "combat level"), Map.entry("version", "wiki variant"),
         Map.entry("max_hit_fmt", "max hit"), Map.entry("attack style", "attack style"),
         Map.entry("attack speed", "attack speed"), Map.entry("aggressive", "aggressive"),
@@ -63,6 +66,7 @@ final class WikiArticleParser extends HTMLEditorKit.ParserCallback
     private final List<NpcData.DropGroup> groups = new ArrayList<>();
     private final Set<String> collectionItems = new LinkedHashSet<>();
     private final Map<String, String> notes = new LinkedHashMap<>();
+    private final Map<String, String> chatheads = new LinkedHashMap<>();
     private String noteAnchor;
     private int noteDepth;
     private HTML.Tag noteTextTag;
@@ -93,8 +97,9 @@ final class WikiArticleParser extends HTMLEditorKit.ParserCallback
         boolean ambiguous = stats.isEmpty() && !parser.infoboxes.isEmpty();
         List<NpcData.DropGroup> selected = level == 0 ? parser.groups
             : ambiguous ? List.of() : parser.selectDrops(source, stats, level);
+        String image = level == 0 ? "" : stat(stats, NPC_IMAGE);
         return new NpcData(source, stats, selected, ambiguous,
-            parser.collectionItems, parser.notes);
+            parser.collectionItems, parser.notes, image, parser.chatheadFor(source, image));
     }
 
     private Map<String, WikiText> pickInfobox(int npcId, int level)
@@ -133,8 +138,27 @@ final class WikiArticleParser extends HTMLEditorKit.ParserCallback
 
     private static boolean sameStats(Map<String, WikiText> first, Map<String, WikiText> second)
     {
-        return first.keySet().equals(second.keySet()) && first.entrySet().stream()
-            .allMatch(stat -> stat.getValue().text.equals(second.get(stat.getKey()).text));
+        return first.entrySet().stream().filter(entry -> !NPC_IMAGE.equals(entry.getKey()))
+            .allMatch(entry -> entry.getValue().text.equals(stat(second, entry.getKey())))
+            && second.keySet().stream().allMatch(key -> NPC_IMAGE.equals(key) || first.containsKey(key));
+    }
+
+    private String chatheadFor(URI source, String image)
+    {
+        if (image.isEmpty())
+        {
+            return "";
+        }
+        String renderName = fileName(image).replaceFirst("\\.[^.]+$", "");
+        String pageName = fileName(source.getRawPath());
+        return chatheads.getOrDefault(renderName + CHATHEAD_SUFFIX, chatheads.getOrDefault(pageName + CHATHEAD_SUFFIX, ""));
+    }
+
+    private static String fileName(String path)
+    {
+        int queryStart = path.indexOf('?');
+        String cleanPath = queryStart < 0 ? path : path.substring(0, queryStart);
+        return cleanPath.substring(cleanPath.lastIndexOf('/') + 1).replaceFirst("^\\d+px-", "").toLowerCase(Locale.ROOT);
     }
 
     private static String stat(Map<String, WikiText> values, String... keys)
@@ -369,6 +393,11 @@ final class WikiArticleParser extends HTMLEditorKit.ParserCallback
         {
             noteText.append(' ');
         }
+        String image = tag == HTML.Tag.IMG ? imageSource(attributes) : "";
+        if (image.toLowerCase(Locale.ROOT).contains(CHATHEAD_SUFFIX))
+        {
+            chatheads.putIfAbsent(fileName(image), image);
+        }
         Cell cell = resources == null ? currentCell() : resourceValue;
         if (cell == null)
         {
@@ -380,18 +409,20 @@ final class WikiArticleParser extends HTMLEditorKit.ParserCallback
         }
         if (tag == HTML.Tag.IMG && cell.icon.isEmpty())
         {
-            cell.icon = attr(attributes, HTML.Attribute.SRC);
-            String lazySource = attr(attributes, "data-src");
-            if (!lazySource.isBlank() && (cell.icon.isBlank() || cell.icon.startsWith("data:")))
-            {
-                cell.icon = lazySource;
-            }
+            cell.icon = image;
             String alt = attr(attributes, HTML.Attribute.ALT);
             if (!alt.isBlank() && cell.alt.isBlank())
             {
                 cell.alt = alt;
             }
         }
+    }
+
+    private static String imageSource(MutableAttributeSet attributes)
+    {
+        String source = attr(attributes, HTML.Attribute.SRC).strip();
+        String lazySource = attr(attributes, "data-src").strip();
+        return !lazySource.isEmpty() && (source.isEmpty() || source.startsWith("data:")) ? lazySource : source;
     }
 
     @Override
@@ -502,7 +533,7 @@ final class WikiArticleParser extends HTMLEditorKit.ParserCallback
             if (resourceValue != null && valueDepth == resourceSpanDepth)
             {
                 resources.computeIfAbsent(resourceField, key -> new LinkedHashMap<>())
-                    .put(resourceIndex, resourceValue.wikiText());
+                    .put(resourceIndex, resourceValue.infoboxValue(resourceField));
                 resourceValue = null;
             }
             if (resourceField != null && fieldDepth == resourceSpanDepth)
@@ -581,9 +612,13 @@ final class WikiArticleParser extends HTMLEditorKit.ParserCallback
                 for (Cell cell : row)
                 {
                     String field = WIKI_FIELDS.get(cell.wikiParam);
-                    if (field != null && !cell.label().isBlank())
+                    if (field != null)
                     {
-                        stats.putIfAbsent(field, cell.wikiText());
+                        WikiText value = cell.infoboxValue(field);
+                        if (!value.text.isBlank())
+                        {
+                            stats.putIfAbsent(field, value);
+                        }
                     }
                 }
                 if (row.size() < 2)
@@ -797,6 +832,11 @@ final class WikiArticleParser extends HTMLEditorKit.ParserCallback
         WikiText wikiText()
         {
             return new WikiText(label(), references);
+        }
+
+        WikiText infoboxValue(String field)
+        {
+            return NPC_IMAGE.equals(field) ? new WikiText(icon, List.of()) : wikiText();
         }
     }
 }

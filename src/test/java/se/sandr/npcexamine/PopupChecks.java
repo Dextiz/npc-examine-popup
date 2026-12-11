@@ -130,14 +130,22 @@ public final class PopupChecks
             "<span data-attr-index='2'>74</span></span>" +
             "<span data-attr-param='mbns'><span data-attr-index='1'>+0</span>" +
             "<span data-attr-index='2'>+15</span></span>" +
+            "<span data-attr-param='image'><span data-attr-index='1'><img src='/images/Abyssal_demon.png'></span>" +
+            "<span data-attr-index='2'><img src='/images/Catacombs_demon.png'></span></span>" +
             "<span data-attr-param='id'><span data-attr-index='1'>415,416</span>" +
-            "<span data-attr-index='2'>7241</span></span></div>";
+            "<span data-attr-index='2'>7241</span></span></div>" +
+            "<img src='/images/thumb/Catacombs_demon_chathead.png/33px-Catacombs_demon_chathead.png?v1'>";
         NpcData switched = WikiArticleParser.parse(SOURCE, switchBox, 7241, 124);
         check(switched.stat("max hit").equals("10 (Magic) · 21 (Ranged)"), "Wiki's hidden variant values");
         check(switched.stat("magic defence").equals("+240"), "Wiki's exact defensive field");
         check(switched.stat("elemental weakness type").equals("Fire"), "Elemental icon alt text");
         check(switched.stat("elemental weakness percent").equals("40%"), "Elemental weakness percent");
         check(switched.stat("hitpoints").equals("150"), "Nested hitpoints field");
+        check(switched.imagePath.equals("/images/Catacombs_demon.png")
+            && switched.chatheadPath.contains("Catacombs_demon_chathead.png"),
+            "Select the render and chathead for the examined Wiki variant");
+        check(WikiArticleParser.parse(SOURCE, switchBox, 999, 124).imagePath.isEmpty(),
+            "An unknown NPC variant does not borrow a different variant's image");
         check(switched.stat("attack level").equals("74") && switched.stat("magic damage").equals("+15"),
             "Use combat and attack stats for the exact Wiki variant");
         String guardPage = box(3254, 21, "3", "Stab") + box(11911, 21, "3", "Stab")
@@ -187,8 +195,9 @@ public final class PopupChecks
         });
         verifyItemIcons(data);
         verifyWikiArticleFallback();
+        verifyExpandedNpcPortrait();
         verifyExamineFlow();
-        System.out.println("NPC Examine parsing, all five tabs, configuration, item images and simulated Examine-to-Wiki flow passed.");
+        System.out.println("NPC Examine parsing, tabs, configuration, item images, portrait expansion and the Examine flow passed.");
     }
 
     private static String annotatedArticle()
@@ -523,6 +532,92 @@ public final class PopupChecks
             .filter(pixel -> pixel == color).count();
     }
 
+    private static void verifyExpandedNpcPortrait() throws Exception
+    {
+        String renderPath = "/images/Abyssal_demon.png";
+        String chatheadPath = "/images/Abyssal_demon_chathead.png";
+        String infobox = "<table class='infobox infobox-monster'>";
+        String article = annotatedArticle().replace(infobox,
+            infobox + "<tr><td data-attr-param='image'><img src='" + renderPath + "'></td></tr>")
+            + "<img src='" + chatheadPath + "'>";
+        NpcData data = WikiArticleParser.parse(SOURCE, article, 415, 124);
+        int top = 0xffe128df;
+        int bottom = 0xff13c955;
+        int head = 0xff1188ee;
+        byte[] render = portraitImage(80, 120, top, bottom);
+        byte[] chathead = portraitImage(32, 32, head, head);
+        OkHttpClient http = new OkHttpClient.Builder().addInterceptor(chain ->
+        {
+            String path = chain.request().url().encodedPath();
+            check(path.equals(renderPath) || path.equals(chatheadPath), "Expected a request for the NPC artwork");
+            return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK")
+                .body(ResponseBody.create(MediaType.parse("image/png"), path.equals(renderPath) ? render : chathead)).build();
+        }).build();
+        try
+        {
+            CountDownLatch portraitReady = new CountDownLatch(1);
+            NpcPopup popup = new NpcPopup(new WikiClient(http), null, null, () -> {});
+            ExamineOverlay overlay = new ExamineOverlay(new NpcExaminePlugin(), () -> null,
+                () -> new Dimension(750, 520), () -> false, text -> {});
+            SwingUtilities.invokeAndWait(() ->
+            {
+                popup.onAssetsChanged(() ->
+                {
+                    overlay.refresh();
+                    if (iconPixels(overlay, head) > 0)
+                    {
+                        portraitReady.countDown();
+                    }
+                });
+                popup.begin(415, "Abyssal demon", 124, () -> {});
+                popup.display(data);
+                overlay.show(popup, true);
+            });
+            check(portraitReady.await(4, TimeUnit.SECONDS), "The header shows the available NPC chathead");
+            SwingUtilities.invokeAndWait(() ->
+            {
+                overlay.setBounds(new Rectangle(overlaySize(overlay)));
+                clickOverlay(overlay, popup, "Attack");
+                wheel(overlay, popup, 80, 150, 2, true);
+                int scroll = popup.scrollBar().getValue();
+                check(scroll > 0, "The Attack tab is scrolled before opening the image");
+                clickOverlay(overlay, popup, "");
+                check(iconPixels(overlay, top) > 1_000 && iconPixels(overlay, bottom) > 1_000,
+                    "Both ends of the full NPC image are visible in fixed mode");
+                wheel(overlay, popup, 80, 150, 2, true);
+                clickOverlayAt(overlay, popup, new java.awt.Point(142, 135));
+                check(iconPixels(overlay, top) == 0 && popup.scrollBar().getValue() == scroll
+                    && findButton(popup, "").getToolTipText().equals("Show full NPC image"),
+                    "Clicking the image returns to the previous tab and scroll position");
+                clickOverlay(overlay, popup, "");
+                check(iconPixels(overlay, top) > 1_000, "The same image expands again");
+                popup.begin(9, "Reward chest", 0, () -> {});
+                overlay.refresh();
+                check(!findButton(popup, "").isVisible() && iconPixels(overlay, top) == 0,
+                    "Examining a chest clears the preceding monster's image");
+            });
+        }
+        finally
+        {
+            http.dispatcher().executorService().shutdownNow();
+        }
+    }
+
+    private static byte[] portraitImage(int width, int height, int top, int bottom) throws Exception
+    {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(new java.awt.Color(top, true));
+        graphics.fillRect(0, 0, width, height / 2);
+        graphics.setColor(new java.awt.Color(bottom, true));
+        graphics.fillRect(0, height / 2, width, height - height / 2);
+        graphics.dispose();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", bytes);
+        return bytes.toByteArray();
+    }
+
     private static void verifyWikiArticleFallback() throws InterruptedException
     {
         AtomicInteger requests = new AtomicInteger();
@@ -714,6 +809,25 @@ public final class PopupChecks
                 check(hp != null && hp.isVisible()
                     && hp.getText().equals("2,500 HP") && hp.getBounds().width >= hp.getPreferredSize().width,
                     "Fixed-size header has room for the visible HP bar");
+                Container stats = hp.getParent();
+                JLabel[] labels = java.util.Arrays.stream(stats.getComponents()).filter(JLabel.class::isInstance)
+                    .map(JLabel.class::cast).toArray(JLabel[]::new);
+                JLabel name = labels[0];
+                JLabel level = labels[1];
+                JButton wiki = findButton(panel, "WIKI");
+                JButton close = findButton(panel, "×");
+                check("Abyssal demon".equals(name.getText()) && "LVL 124".equals(level.getText())
+                    && wiki != null && "Open OSRS Wiki".equals(wiki.getToolTipText()) && close != null,
+                    "Header shows the name, combat level and both actions");
+                int right = 0;
+                for (Component entry : List.of(name, level, hp, wiki, close))
+                {
+                    Rectangle position = SwingUtilities.convertRectangle(entry.getParent(), entry.getBounds(), panel);
+                    check(position.x >= right && position.width >= entry.getPreferredSize().width,
+                        "Name, LVL, HP, Wiki and close fit in order in the compact header");
+                    right = position.x + position.width;
+                }
+                check(right <= preview.width, "Close is within the compact popup");
                 check(text(panel).containsAll(List.of("STYLES", "Melee")), "Fixed Overview shows attack styles");
                 JLabel weakness = tooltipLabel(panel, "Demonbane");
                 java.awt.Point weaknessPoint = SwingUtilities.convertPoint(weakness, 8, 8, panel);
@@ -815,6 +929,8 @@ public final class PopupChecks
                     "Object lookups are distinct from NPCs with the same ID");
                 check(overlaySize(overlay) != null, "Loot chests render an overlay");
                 check(!text(panel).contains("2,500 HP"), "The previous monster's HP bar is cleared for loot chests");
+                check(findButton(panel, "WIKI") != null && !text(panel).contains("LVL 124"),
+                    "Loot chests retain the Wiki action without the previous monster's level");
                 check(!reward.isConsumed(), "Chest keeps native Examine available");
             });
         }
@@ -830,6 +946,11 @@ public final class PopupChecks
         JButton button = findButton(popup, name);
         check(button != null, "Overlay has a " + name + " button");
         java.awt.Point point = SwingUtilities.convertPoint(button, button.getWidth() / 2, button.getHeight() / 2, popup);
+        clickOverlayAt(overlay, popup, point);
+    }
+
+    private static void clickOverlayAt(ExamineOverlay overlay, NpcPopup popup, java.awt.Point point)
+    {
         Rectangle bounds = overlay.getBounds();
         int x = bounds.x + point.x;
         int y = bounds.y + point.y;
@@ -840,7 +961,7 @@ public final class PopupChecks
         overlay.mouseListener().mousePressed(press);
         overlay.mouseListener().mouseReleased(release);
         overlay.mouseListener().mouseClicked(click);
-        check(press.isConsumed() && release.isConsumed() && click.isConsumed(), name + " click is handled by the overlay");
+        check(press.isConsumed() && release.isConsumed() && click.isConsumed(), "Click is handled by the overlay");
     }
 
     private static Dimension resizeOverlay(ExamineOverlay overlay, NpcPopup popup, int deltaX, int deltaY)

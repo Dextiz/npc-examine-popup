@@ -1,6 +1,7 @@
 package se.sandr.npcexamine;
 
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -8,11 +9,13 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -67,7 +70,13 @@ final class NpcPopup extends JPanel
     private static final Color HEALTH_EDGE = new Color(181, 101, 79);
     private static final Font FONT = new Font(Font.DIALOG, Font.PLAIN, 12);
     private static final int OVERVIEW_ICON_SIZE = 16;
+    private static final int HEADER_GAP = 5;
     private static final int TAB_GAP = 2;
+    private static final int NPC_PORTRAIT_SIZE = 24;
+    private static final String DETAILS_CARD = "details";
+    private static final String IMAGE_CARD = "image";
+    private static final String SHOW_NPC_IMAGE = "Show full NPC image";
+    private static final String BACK_TO_DETAILS = "Back to NPC details";
     private static final String[] TABS = {"Overview", "Drops", "Attack", "Defence", "More"};
     private static final Pattern RATE_DECIMAL = Pattern.compile("([0-9][0-9,]*\\.[0-9]+)(%)?");
     private static final Pattern RATE_FRACTION = Pattern.compile("([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*/\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)");
@@ -84,9 +93,16 @@ final class NpcPopup extends JPanel
     private final JLabel title = label("", TEXT, true);
     private final JLabel healthBar = label("", TEXT, true);
     private final JLabel level = label("", MUTED, true);
+    private final JPanel headerActions = new JPanel(new BorderLayout(HEADER_GAP, 0));
+    private final Component portraitGap = Box.createHorizontalStrut(HEADER_GAP);
+    private final JButton portraitButton;
+    private final JButton wikiButton;
     private final JButton dismiss;
     private final JButton[] tabs = new JButton[TABS.length];
     private final JScrollPane scroll = new JScrollPane();
+    private final CardLayout contentLayout = new CardLayout();
+    private final JPanel content = new JPanel(contentLayout);
+    private final NpcImageView fullNpcImage = new NpcImageView();
     private final Map<String, IconState> icons = new LinkedHashMap<>(64, 0.75f, true);
     private final WikiClient wiki;
     private final ItemManager itemManager;
@@ -115,31 +131,47 @@ final class NpcPopup extends JPanel
 
         JPanel top = new JPanel(new BorderLayout(6, 6));
         top.setOpaque(false);
-        JPanel heading = new JPanel(new BorderLayout(6, 0));
+        JPanel heading = new JPanel(new BorderLayout(HEADER_GAP, 0));
         heading.setOpaque(false);
-        JPanel nameAndHealth = new JPanel();
-        nameAndHealth.setLayout(new BoxLayout(nameAndHealth, BoxLayout.X_AXIS));
-        nameAndHealth.setOpaque(false);
+        JPanel nameAndStats = new JPanel();
+        nameAndStats.setLayout(new BoxLayout(nameAndStats, BoxLayout.X_AXIS));
+        nameAndStats.setOpaque(false);
+        level.setBorder(BorderFactory.createEmptyBorder(0, HEADER_GAP, 0, 0));
         healthBar.setHorizontalAlignment(SwingConstants.CENTER);
         healthBar.setOpaque(true);
         healthBar.setBackground(HEALTH_FILL);
         healthBar.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(HEALTH_EDGE),
-            BorderFactory.createEmptyBorder(1, 8, 1, 8)));
+            BorderFactory.createEmptyBorder(1, 4, 1, 4)));
         healthBar.setVisible(false);
-        nameAndHealth.add(title);
-        nameAndHealth.add(Box.createHorizontalStrut(7));
-        nameAndHealth.add(healthBar);
-        nameAndHealth.add(Box.createHorizontalGlue());
-        heading.add(nameAndHealth, BorderLayout.CENTER);
+        portraitButton = button("", this::toggleNpcImage);
+        portraitButton.setBorder(BorderFactory.createLineBorder(LINE));
+        Dimension portraitSize = new Dimension(NPC_PORTRAIT_SIZE, NPC_PORTRAIT_SIZE);
+        portraitButton.setPreferredSize(portraitSize);
+        portraitButton.setMinimumSize(portraitSize);
+        portraitButton.setMaximumSize(portraitSize);
+        portraitButton.setVisible(false);
+        portraitGap.setVisible(false);
+        nameAndStats.add(portraitButton);
+        nameAndStats.add(portraitGap);
+        nameAndStats.add(title);
+        nameAndStats.add(level);
+        nameAndStats.add(Box.createHorizontalStrut(HEADER_GAP));
+        nameAndStats.add(healthBar);
+        nameAndStats.add(Box.createHorizontalGlue());
+        heading.add(nameAndStats, BorderLayout.CENTER);
 
-        JPanel right = new JPanel(new BorderLayout(8, 0));
-        right.setOpaque(false);
-        right.add(level, BorderLayout.WEST);
+        headerActions.setOpaque(false);
+        wikiButton = button("WIKI", this::openWiki);
+        wikiButton.setBorder(buttonBorder(3));
+        wikiButton.setForeground(GOLD);
+        wikiButton.setToolTipText("Open OSRS Wiki");
+        wikiButton.getAccessibleContext().setAccessibleName("Open OSRS Wiki");
+        headerActions.add(wikiButton, BorderLayout.CENTER);
         dismiss = button("×", close);
         dismiss.setToolTipText("Close Examine popup");
         dismiss.getAccessibleContext().setAccessibleName("Close Examine popup");
-        right.add(dismiss, BorderLayout.EAST);
-        heading.add(right, BorderLayout.EAST);
+        headerActions.add(dismiss, BorderLayout.EAST);
+        heading.add(headerActions, BorderLayout.EAST);
         top.add(heading, BorderLayout.NORTH);
 
         JPanel tabBar = new JPanel(new GridBagLayout());
@@ -151,7 +183,11 @@ final class NpcPopup extends JPanel
         for (int i = 0; i < TABS.length; i++)
         {
             final int index = i;
-            tabs[i] = button(TABS[i], () -> select(index));
+            tabs[i] = button(TABS[i], () ->
+            {
+                showNpcImage(false);
+                select(index);
+            });
             tabs[i].setBorder(buttonBorder(4));
             tabPosition.gridx = i;
             tabPosition.insets = new Insets(0, i == 0 ? 0 : TAB_GAP, 0, 0);
@@ -169,7 +205,10 @@ final class NpcPopup extends JPanel
         vertical.setUI(new PopupScrollBar());
         vertical.setBorder(BorderFactory.createEmptyBorder());
         vertical.setUnitIncrement(22);
-        add(scroll, BorderLayout.CENTER);
+        content.setOpaque(false);
+        content.add(scroll, DETAILS_CARD);
+        content.add(fullNpcImage, IMAGE_CARD);
+        add(content, BorderLayout.CENTER);
     }
 
     void setConfig(NpcExamineConfig config)
@@ -187,10 +226,9 @@ final class NpcPopup extends JPanel
 
     private void updateHeaderFonts()
     {
-        title.setFont(font(true, 3));
-        title.setMinimumSize(new Dimension(0, title.getPreferredSize().height));
         healthBar.setFont(font(true, -1));
         level.setFont(font(true, compact ? -1 : 0));
+        wikiButton.setFont(font(true, compact ? -2 : -1));
         dismiss.setFont(font(true, 0));
     }
 
@@ -199,6 +237,7 @@ final class NpcPopup extends JPanel
     {
         Insets insets = getInsets();
         int available = getWidth() - insets.left - insets.right;
+        fitTitle(available);
         int sizeOffset = compact ? -1 : 0;
         Font tabFont = font(true, sizeOffset);
         while (tabFont.getSize() > NpcExamineConfig.MIN_FONT_SIZE && tabWidth(tabFont) > available)
@@ -210,6 +249,23 @@ final class NpcPopup extends JPanel
             tab.setFont(tabFont);
         }
         super.doLayout();
+    }
+
+    private void fitTitle(int available)
+    {
+        int width = available - headerActions.getPreferredSize().width - 2 * HEADER_GAP;
+        width -= level.isVisible() ? level.getPreferredSize().width : 0;
+        width -= healthBar.isVisible() ? healthBar.getPreferredSize().width : 0;
+        width -= portraitButton.isVisible() ? NPC_PORTRAIT_SIZE + HEADER_GAP : 0;
+        int offset = 3;
+        Font nameFont = font(true, offset);
+        while (nameFont.getSize() > NpcExamineConfig.MIN_FONT_SIZE
+            && getFontMetrics(nameFont).stringWidth(title.getText()) > width)
+        {
+            nameFont = font(true, --offset);
+        }
+        title.setFont(nameFont);
+        title.setMinimumSize(new Dimension(0, title.getPreferredSize().height));
     }
 
     private int tabWidth(Font font)
@@ -271,10 +327,15 @@ final class NpcPopup extends JPanel
         tabs[2].setVisible(!lootChest);
         tabs[3].setVisible(!lootChest);
         title.setText(plain(name));
-        level.setText(combatLevel > 0 ? "Lvl " + combatLevel : "");
+        level.setText(combatLevel > 0 ? "LVL " + combatLevel : "");
         level.setVisible(config.showCombatLevel() && !lootChest);
         loading = true;
         data = null;
+        fullNpcImage.image = null;
+        portraitButton.setIcon(null);
+        portraitButton.setVisible(false);
+        portraitGap.setVisible(false);
+        showNpcImage(false);
         updateHealthBar();
         select(lootChest ? 1 : 0);
     }
@@ -290,6 +351,70 @@ final class NpcPopup extends JPanel
         this.data = data;
         updateHealthBar();
         select(selected);
+        if (!lootChest && data != null && !data.imagePath.isEmpty() && wiki != null)
+        {
+            loadNpcImage(data);
+        }
+    }
+
+    private void loadNpcImage(NpcData target)
+    {
+        wiki.fetchNpcImage(target.imagePath, image -> SwingUtilities.invokeLater(() ->
+        {
+            if (data != target || image == null)
+            {
+                return;
+            }
+            fullNpcImage.image = image;
+            setPortraitIcon(image);
+            portraitButton.setVisible(true);
+            portraitGap.setVisible(true);
+            assetsChanged.run();
+            if (!target.chatheadPath.isEmpty())
+            {
+                wiki.fetchIcon(target.chatheadPath, chathead -> SwingUtilities.invokeLater(() ->
+                {
+                    if (data == target && chathead != null)
+                    {
+                        setPortraitIcon(chathead);
+                        assetsChanged.run();
+                    }
+                }));
+            }
+        }));
+    }
+
+    private void setPortraitIcon(BufferedImage image)
+    {
+        double scale = (double) (NPC_PORTRAIT_SIZE - 2) / Math.max(image.getWidth(), image.getHeight());
+        int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
+        int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
+        portraitButton.setIcon(new ImageIcon(image.getScaledInstance(width, height, java.awt.Image.SCALE_SMOOTH)));
+    }
+
+    private void toggleNpcImage()
+    {
+        showNpcImage(!isShowingNpcImage());
+    }
+
+    boolean isShowingNpcImage()
+    {
+        return fullNpcImage.isVisible();
+    }
+
+    private void showNpcImage(boolean show)
+    {
+        String action = show ? BACK_TO_DETAILS : SHOW_NPC_IMAGE;
+        portraitButton.setToolTipText(action);
+        portraitButton.getAccessibleContext().setAccessibleName(action);
+        portraitButton.setBackground(show ? ACTIVE : ROW);
+        contentLayout.show(content, show ? IMAGE_CARD : DETAILS_CARD);
+    }
+
+    private void openWiki()
+    {
+        URI target = data == null ? lookup : data.source;
+        LinkBrowser.browse(target.toString());
     }
 
     private void updateHealthBar()
@@ -329,7 +454,7 @@ final class NpcPopup extends JPanel
         {
             add(view, paragraph("Wiki data could not be loaded for this NPC."));
             add(view, button("Retry", retry));
-            add(view, button("Open OSRS Wiki", () -> LinkBrowser.browse(lookup.toString())));
+            add(view, button("Open OSRS Wiki", this::openWiki));
         }
         else
         {
@@ -665,7 +790,7 @@ final class NpcPopup extends JPanel
         examine.add(text, BorderLayout.CENTER);
         add(view, statSection("Examine", SpriteID.TAB_FRIENDS_CHAT, examine));
 
-        JButton wikiLink = button("Open OSRS Wiki", () -> LinkBrowser.browse(data.source.toString()));
+        JButton wikiLink = button("Open OSRS Wiki", this::openWiki);
         wikiLink.setForeground(GOLD);
         add(view, wikiLink);
     }
@@ -1230,6 +1355,48 @@ final class NpcPopup extends JPanel
     {
         return BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE),
             BorderFactory.createEmptyBorder(4, padding, 4, padding));
+    }
+
+    private final class NpcImageView extends JButton
+    {
+        private BufferedImage image;
+
+        private NpcImageView()
+        {
+            setContentAreaFilled(false);
+            setFocusable(false);
+            setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+            setToolTipText(BACK_TO_DETAILS);
+            getAccessibleContext().setAccessibleName(BACK_TO_DETAILS);
+            addActionListener(event -> showNpcImage(false));
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics)
+        {
+            super.paintComponent(graphics);
+            Insets insets = getInsets();
+            int width = getWidth() - insets.left - insets.right;
+            int height = getHeight() - insets.top - insets.bottom;
+            if (image == null || width <= 0 || height <= 0)
+            {
+                return;
+            }
+            double scale = Math.min((double) width / image.getWidth(), (double) height / image.getHeight());
+            int scaledWidth = Math.max(1, (int) Math.round(image.getWidth() * scale));
+            int scaledHeight = Math.max(1, (int) Math.round(image.getHeight() * scale));
+            Graphics2D imageGraphics = (Graphics2D) graphics.create();
+            try
+            {
+                imageGraphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                imageGraphics.drawImage(image, insets.left + (width - scaledWidth) / 2,
+                    insets.top + (height - scaledHeight) / 2, scaledWidth, scaledHeight, this);
+            }
+            finally
+            {
+                imageGraphics.dispose();
+            }
+        }
     }
 
     private final class ItemIcon extends javax.swing.JComponent

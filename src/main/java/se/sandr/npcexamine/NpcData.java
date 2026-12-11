@@ -29,6 +29,8 @@ final class NpcData
     private static final Pattern MEMBERS_SECTION = Pattern.compile(
         "(?i)(?:^|\\s>\\s)members(?:[- ]only)?(?: drops)?(?=\\s>\\s|$)");
     final URI source;
+    final String imagePath;
+    final String chatheadPath;
     private final Map<String, WikiText> stats;
     private final Map<String, String> notes;
     final List<DropGroup> groups;
@@ -49,7 +51,15 @@ final class NpcData
     NpcData(URI source, Map<String, WikiText> stats, List<DropGroup> groups, boolean ambiguousStats,
         Set<String> collectionItems, Map<String, String> notes)
     {
+        this(source, stats, groups, ambiguousStats, collectionItems, notes, "", "");
+    }
+
+    NpcData(URI source, Map<String, WikiText> stats, List<DropGroup> groups, boolean ambiguousStats,
+        Set<String> collectionItems, Map<String, String> notes, String imagePath, String chatheadPath)
+    {
         this.source = source;
+        this.imagePath = imagePath;
+        this.chatheadPath = chatheadPath;
         this.stats = Map.copyOf(stats);
         this.notes = Map.copyOf(notes);
         this.groups = List.copyOf(groups);
